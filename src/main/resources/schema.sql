@@ -39,3 +39,31 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user_id
 
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at
     ON sessions (expires_at);
+
+-- ============================================================================
+--  用户项目目录：服务器只存元数据、户型图和最终效果，不存标注/场景
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS projects (
+    id                 TEXT PRIMARY KEY,
+    owner_user_id      INTEGER NOT NULL,
+    client_project_id  TEXT NOT NULL,
+    name               TEXT NOT NULL,
+    status             TEXT NOT NULL DEFAULT 'PUBLISHED',
+    plan_file          TEXT,
+    plan_content_type  TEXT,
+    plan_width         INTEGER,
+    plan_height        INTEGER,
+    thumbnail_file     TEXT,
+    final_glb_file     TEXT,
+    room_summary_json  TEXT,
+    revision           INTEGER NOT NULL DEFAULT 0,
+    created_at         INTEGER NOT NULL,
+    updated_at         INTEGER NOT NULL,
+    published_at       INTEGER,
+    FOREIGN KEY (owner_user_id) REFERENCES users (id) ON DELETE CASCADE,
+    UNIQUE (owner_user_id, client_project_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_projects_owner_updated
+    ON projects (owner_user_id, updated_at);

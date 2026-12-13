@@ -11,6 +11,8 @@ import com.example.service.auth.Session;
 import com.example.service.auth.User;
 import com.example.service.auth.SessionRepository;
 import com.example.service.auth.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +26,8 @@ import java.util.stream.Collectors;
 
 @Service
 public class AdminService implements AdminUseCase {
+
+    private static final Logger log = LoggerFactory.getLogger(AdminService.class);
 
     private final UserRepository users;
     private final SessionRepository sessions;
@@ -89,6 +93,8 @@ public class AdminService implements AdminUseCase {
         if (status == 0) {
             sessions.revokeAllForUser(id, now);
         }
+        log.info("[Admin] update-user-status adminId={} userId={} status={}",
+                currentAdminId, id, status);
     }
 
     @Override
@@ -111,6 +117,8 @@ public class AdminService implements AdminUseCase {
         if (!"ADMIN".equals(role)) {
             sessions.revokeAllForUser(id, now);
         }
+        log.info("[Admin] update-user-role adminId={} userId={} role={}",
+                currentAdminId, id, role);
     }
 
     @Override
@@ -145,6 +153,7 @@ public class AdminService implements AdminUseCase {
         if (updated == 0) {
             throw ApiException.notFound("会话不存在或已失效");
         }
+        log.info("[Admin] revoke-session sessionId={}", sessionId);
     }
 
     @Override

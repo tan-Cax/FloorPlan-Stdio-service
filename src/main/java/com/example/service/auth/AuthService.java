@@ -11,6 +11,8 @@ import com.example.service.auth.Session;
 import com.example.service.auth.User;
 import com.example.service.auth.SessionRepository;
 import com.example.service.auth.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -29,6 +31,7 @@ import java.util.Locale;
 @Service
 public class AuthService implements AuthUseCase {
 
+    private static final Logger log = LoggerFactory.getLogger(AuthService.class);
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final UserRepository users;
@@ -73,6 +76,7 @@ public class AuthService implements AuthUseCase {
             throw ApiException.conflict("邮箱已注册");
         }
 
+        log.info("[Auth] register userId={} email={} ip={}", userId, email, ip);
         return createSession(userId, email, nickname, "USER", userAgent, ip);
     }
 
@@ -84,14 +88,17 @@ public class AuthService implements AuthUseCase {
                 .orElseThrow(() -> ApiException.unauthorized("邮箱或密码错误"));
 
         if (!passwordEncoder.matches(request.password(), user.passwordHash())) {
+            log.warn("[Auth] login-failed email={} ip={}", email, ip);
             throw ApiException.unauthorized("邮箱或密码错误");
         }
         if (user.status() != 1) {
+            log.warn("[Auth] login-disabled userId={} email={} ip={}", user.id(), email, ip);
             throw ApiException.forbidden("账号已被禁用");
         }
 
         long now = System.currentTimeMillis();
         users.touchLastLogin(user.id(), now);
+        log.info("[Auth] login userId={} email={} ip={}", user.id(), email, ip);
 
         return createSession(user.id(), user.email(), user.nickname(), user.role(), userAgent, ip);
     }
@@ -127,6 +134,7 @@ public class AuthService implements AuthUseCase {
             return;
         }
         sessions.revoke(hashToken(token), System.currentTimeMillis());
+        log.info("[Auth] logout");
     }
 
     private AuthResult createSession(long userId, String email, String nickname, String role,
