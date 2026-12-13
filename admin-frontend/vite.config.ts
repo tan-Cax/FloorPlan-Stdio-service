@@ -14,7 +14,7 @@ export default defineConfig(({ command }) => ({
     },
   },
   build: {
-    outDir: '../service-app/src/main/resources/static/admin',
+    outDir: '../src/main/resources/static/admin',
     emptyOutDir: true,
   },
 }))
