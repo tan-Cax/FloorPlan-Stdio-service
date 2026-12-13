@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import axios from 'axios'
-import { getUsers, updateUserRole, updateUserStatus } from '../api/admin'
+import { getUsers, unlockUser, updateUserRole, updateUserStatus } from '../api/admin'
 import type { AdminUser } from '../api/admin'
 import { useAdminAuthStore } from '../stores/auth'
 
@@ -105,6 +105,23 @@ async function toggleRole(user: AdminUser) {
   }
 }
 
+async function unlock(user: AdminUser) {
+  if (!window.confirm(`确定解除「${user.email}」的登录锁定吗？解除后该账号可以立即尝试登录。`)) {
+    return
+  }
+
+  actionId.value = user.id
+  error.value = ''
+  try {
+    await unlockUser(user.id)
+    await load()
+  } catch (e) {
+    error.value = errorMessage(e)
+  } finally {
+    actionId.value = null
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -136,6 +153,7 @@ onMounted(load)
               <th>昵称</th>
               <th>角色</th>
               <th>状态</th>
+              <th>登录锁定</th>
               <th>最近登录</th>
               <th>操作</th>
             </tr>
@@ -158,9 +176,29 @@ onMounted(load)
                   {{ user.status === 1 ? '正常' : '已禁用' }}
                 </span>
               </td>
+              <td>
+                <span class="badge" :class="user.locked ? 'badge-orange' : 'badge-green'">
+                  {{ user.locked ? '已锁定' : '未锁定' }}
+                </span>
+                <div v-if="user.locked" class="lock-detail">
+                  至 {{ formatTime(user.lockedUntil) }}
+                </div>
+                <div v-if="user.failedLoginCount > 0" class="lock-detail">
+                  失败 {{ user.failedLoginCount }} 次
+                </div>
+              </td>
               <td class="muted">{{ formatTime(user.lastLoginAt) }}</td>
               <td>
                 <div class="row-actions">
+                  <button
+                    v-if="user.locked"
+                    class="btn btn-sm btn-primary"
+                    type="button"
+                    :disabled="actionId !== null"
+                    @click="unlock(user)"
+                  >
+                    解除锁定
+                  </button>
                   <button
                     class="btn btn-sm"
                     type="button"
@@ -182,7 +220,7 @@ onMounted(load)
               </td>
             </tr>
             <tr v-if="!users.length && !loading">
-              <td colspan="7" class="empty">暂无用户</td>
+              <td colspan="8" class="empty">暂无用户</td>
             </tr>
           </tbody>
         </table>
@@ -214,7 +252,15 @@ onMounted(load)
 }
 
 .email-cell {
-  min-width: 220px;
+  min-width: 160px;
+  white-space: normal;
+  word-break: break-all;
+}
+
+.table th,
+.table td {
+  padding-left: 8px;
+  padding-right: 8px;
 }
 
 .self-tag {
@@ -226,6 +272,18 @@ onMounted(load)
   color: #1d4ed8;
   font-size: 11px;
   font-weight: 600;
+}
+
+.badge-orange {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.lock-detail {
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 11px;
+  white-space: normal;
 }
 
 .row-actions {

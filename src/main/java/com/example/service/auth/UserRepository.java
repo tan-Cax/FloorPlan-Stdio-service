@@ -17,6 +17,11 @@ public class UserRepository {
     private static final RowMapper<User> USER_ROW_MAPPER = (rs, rowNum) -> {
         long lastLogin = rs.getLong("last_login_at");
         Long lastLoginAt = rs.wasNull() ? null : lastLogin;
+        int failedLoginCount = rs.getInt("failed_login_count");
+        long windowStart = rs.getLong("failed_login_window_start");
+        Long failedLoginWindowStart = rs.wasNull() ? null : windowStart;
+        long lockedUntil = rs.getLong("locked_until");
+        Long lockedUntilValue = rs.wasNull() ? null : lockedUntil;
 
         return new User(
                 rs.getLong("id"),
@@ -27,13 +32,17 @@ public class UserRepository {
                 rs.getInt("status"),
                 lastLoginAt,
                 rs.getLong("created_at"),
-                rs.getLong("updated_at")
+                rs.getLong("updated_at"),
+                failedLoginCount,
+                failedLoginWindowStart,
+                lockedUntilValue
         );
     };
 
     private static final String SELECT_COLUMNS =
             "SELECT id, email, password_hash, nickname, role, status, " +
-                    "last_login_at, created_at, updated_at FROM users ";
+                    "last_login_at, created_at, updated_at, " +
+                    "failed_login_count, failed_login_window_start, locked_until FROM users ";
 
     private final JdbcTemplate jdbc;
 
@@ -131,6 +140,103 @@ public class UserRepository {
                 now,
                 id
         );
+    }
+
+    /**
+     * 记录一次密码错误：在一条 SQL 中完成窗口重置、次数累加和锁定判断。
+     * SQLite 的 SET 表达式都基于更新前的行值。
+     */
+    public Optional<LoginFailureState> recordLoginFailure(
+            long id,
+            long now,
+            long windowMillis,
+            int maxFailures,
+            long lockMillis
+    ) {
+        int updated = jdbc.update(
+                """
+                UPDATE users
+                SET failed_login_count = CASE
+                        WHEN failed_login_window_start IS NULL
+                             OR ? - failed_login_window_start > ? THEN 1
+                        ELSE failed_login_count + 1
+                    END,
+                    failed_login_window_start = CASE
+                        WHEN failed_login_window_start IS NULL
+                             OR ? - failed_login_window_start > ? THEN ?
+                        ELSE failed_login_window_start
+                    END,
+                    locked_until = CASE
+                        WHEN failed_login_window_start IS NULL
+                             OR ? - failed_login_window_start > ? THEN NULL
+                        WHEN failed_login_count + 1 >= ? THEN ?
+                        ELSE locked_until
+                    END,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                now,
+                windowMillis,
+                now,
+                windowMillis,
+                now,
+                now,
+                windowMillis,
+                maxFailures,
+                now + lockMillis,
+                now,
+                id
+        );
+
+        if (updated == 0) {
+            return Optional.empty();
+        }
+
+        return jdbc.query(
+                "SELECT failed_login_count, failed_login_window_start, locked_until " +
+                        "FROM users WHERE id = ?",
+                (rs, rowNum) -> {
+                    int count = rs.getInt("failed_login_count");
+                    long windowStart = rs.getLong("failed_login_window_start");
+                    Long windowStartValue = rs.wasNull() ? null : windowStart;
+                    long locked = rs.getLong("locked_until");
+                    Long lockedUntil = rs.wasNull() ? null : locked;
+                    return new LoginFailureState(count, windowStartValue, lockedUntil);
+                },
+                id
+        ).stream().findFirst();
+    }
+
+    /** 登录成功：更新最近登录时间，并清空失败计数、统计窗口和锁定状态。 */
+    public void recordLoginSuccess(long id, long now) {
+        jdbc.update(
+                "UPDATE users SET last_login_at = ?, updated_at = ?, " +
+                        "failed_login_count = 0, failed_login_window_start = NULL, " +
+                        "locked_until = NULL WHERE id = ?",
+                now,
+                now,
+                id
+        );
+    }
+
+    /** 管理员解封：只清除登录锁定和失败计数，不改变启用/禁用状态。 */
+    public void clearLoginLock(long id, long now) {
+        jdbc.update(
+                "UPDATE users SET updated_at = ?, failed_login_count = 0, " +
+                        "failed_login_window_start = NULL, locked_until = NULL WHERE id = ?",
+                now,
+                id
+        );
+    }
+
+    public record LoginFailureState(
+            int failedCount,
+            Long windowStart,
+            Long lockedUntil
+    ) {
+        public boolean isLockedAt(long now) {
+            return lockedUntil != null && lockedUntil > now;
+        }
     }
 
     public long countAll() {

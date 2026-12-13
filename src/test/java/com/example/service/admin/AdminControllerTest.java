@@ -53,7 +53,8 @@ class AdminControllerTest {
     void usersPassesPagingAndKeyword() {
         PageResponse<AdminUserResponse> page = new PageResponse<>(
                 2, 10, 11,
-                List.of(new AdminUserResponse(1, "a@example.com", "A", "USER", 1, 1, null))
+                List.of(new AdminUserResponse(1, "a@example.com", "A", "USER", 1,
+                        false, null, 0, 1, null))
         );
         when(adminUseCase.listUsers(2, 10, "a@example.com")).thenReturn(page);
 
@@ -75,6 +76,13 @@ class AdminControllerTest {
         controller.updateUserRole(5L, new UpdateUserRoleRequest("ADMIN"), request);
 
         verify(adminUseCase).updateUserRole(5L, "ADMIN", 9L);
+    }
+
+    @Test
+    void unlockUserUsesCurrentAdminIdFromRequestAttribute() {
+        controller.unlockUser(5L, request);
+
+        verify(adminUseCase).unlockUser(5L, 9L);
     }
 
     @Test

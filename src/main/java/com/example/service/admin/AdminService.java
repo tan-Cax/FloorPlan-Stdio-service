@@ -66,10 +66,11 @@ public class AdminService implements AdminUseCase {
         int pageSize = Math.min(Math.max(size, 1), 100);
 
         long total = users.countByKeyword(keyword);
+        long now = System.currentTimeMillis();
         List<AdminUserResponse> items = users
                 .findPage(keyword, pageSize, (currentPage - 1) * pageSize)
                 .stream()
-                .map(this::toUserResponse)
+                .map(user -> toUserResponse(user, now))
                 .toList();
 
         return new PageResponse<>(currentPage, pageSize, total, items);
@@ -119,6 +120,16 @@ public class AdminService implements AdminUseCase {
         }
         log.info("[Admin] update-user-role adminId={} userId={} role={}",
                 currentAdminId, id, role);
+    }
+
+    @Override
+    @Transactional
+    public void unlockUser(long id, long currentAdminId) {
+        users.findById(id)
+                .orElseThrow(() -> ApiException.notFound("用户不存在"));
+        long now = System.currentTimeMillis();
+        users.clearLoginLock(id, now);
+        log.info("[Admin] unlock-user adminId={} userId={}", currentAdminId, id);
     }
 
     @Override
@@ -177,13 +188,17 @@ public class AdminService implements AdminUseCase {
         );
     }
 
-    private AdminUserResponse toUserResponse(User user) {
+    private AdminUserResponse toUserResponse(User user, long now) {
+        boolean locked = user.lockedUntil() != null && user.lockedUntil() > now;
         return new AdminUserResponse(
                 user.id(),
                 user.email(),
                 user.nickname(),
                 user.role(),
                 user.status(),
+                locked,
+                user.lockedUntil(),
+                user.failedLoginCount(),
                 user.createdAt(),
                 user.lastLoginAt()
         );

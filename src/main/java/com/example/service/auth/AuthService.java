@@ -38,17 +38,28 @@ public class AuthService implements AuthUseCase {
     private final SessionRepository sessions;
     private final PasswordEncoder passwordEncoder;
     private final Duration sessionMaxAge;
+    private final long loginWindowMillis;
+    private final int maxLoginFailures;
+    private final long lockHours;
+    private final long lockMillis;
 
     public AuthService(
             UserRepository users,
             SessionRepository sessions,
             PasswordEncoder passwordEncoder,
-            @Value("${app.auth.session-days:7}") long sessionDays
+            @Value("${app.auth.session-days:7}") long sessionDays,
+            @Value("${app.auth.login-window-minutes:20}") long loginWindowMinutes,
+            @Value("${app.auth.login-max-failures:5}") int maxLoginFailures,
+            @Value("${app.auth.lock-hours:12}") long lockHours
     ) {
         this.users = users;
         this.sessions = sessions;
         this.passwordEncoder = passwordEncoder;
         this.sessionMaxAge = Duration.ofDays(sessionDays);
+        this.loginWindowMillis = Duration.ofMinutes(Math.max(1, loginWindowMinutes)).toMillis();
+        this.maxLoginFailures = Math.max(1, maxLoginFailures);
+        this.lockHours = Math.max(1, lockHours);
+        this.lockMillis = Duration.ofHours(this.lockHours).toMillis();
     }
 
     @Override
@@ -87,8 +98,30 @@ public class AuthService implements AuthUseCase {
         User user = users.findByEmail(email)
                 .orElseThrow(() -> ApiException.unauthorized("邮箱或密码错误"));
 
+        long now = System.currentTimeMillis();
+        if (user.lockedUntil() != null && user.lockedUntil() > now) {
+            log.warn("[Auth] login-rejected-locked userId={} email={} lockedUntil={} ip={}",
+                    user.id(), email, user.lockedUntil(), ip);
+            throw ApiException.locked("账号已锁定，请联系管理员解锁或稍后再试");
+        }
+
         if (!passwordEncoder.matches(request.password(), user.passwordHash())) {
-            log.warn("[Auth] login-failed email={} ip={}", email, ip);
+            UserRepository.LoginFailureState failure = users.recordLoginFailure(
+                    user.id(),
+                    now,
+                    loginWindowMillis,
+                    maxLoginFailures,
+                    lockMillis
+            ).orElse(null);
+
+            if (failure != null && failure.isLockedAt(now)) {
+                log.warn("[Auth] account-locked userId={} email={} until={} ip={}",
+                        user.id(), email, failure.lockedUntil(), ip);
+                throw ApiException.locked(lockMessage());
+            }
+
+            log.warn("[Auth] login-failed userId={} email={} count={} ip={}",
+                    user.id(), email, failure == null ? 0 : failure.failedCount(), ip);
             throw ApiException.unauthorized("邮箱或密码错误");
         }
         if (user.status() != 1) {
@@ -96,8 +129,7 @@ public class AuthService implements AuthUseCase {
             throw ApiException.forbidden("账号已被禁用");
         }
 
-        long now = System.currentTimeMillis();
-        users.touchLastLogin(user.id(), now);
+        users.recordLoginSuccess(user.id(), now);
         log.info("[Auth] login userId={} email={} ip={}", user.id(), email, ip);
 
         return createSession(user.id(), user.email(), user.nickname(), user.role(), userAgent, ip);
@@ -167,6 +199,11 @@ public class AuthService implements AuthUseCase {
         if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
             throw ApiException.badRequest("密码过长（UTF-8 最多 72 字节）");
         }
+    }
+
+    private String lockMessage() {
+        return "连续 " + maxLoginFailures + " 次密码错误，账号已锁定 "
+                + lockHours + " 小时，请联系管理员解锁";
     }
 
     private String newToken() {

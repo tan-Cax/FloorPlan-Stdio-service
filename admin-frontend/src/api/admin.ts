@@ -14,6 +14,9 @@ export interface AdminUser {
   nickname: string
   role: 'ADMIN' | 'USER'
   status: number
+  locked: boolean
+  lockedUntil: number | null
+  failedLoginCount: number
   createdAt: number
   lastLoginAt: number | null
 }
@@ -74,6 +77,10 @@ export async function updateUserStatus(id: number, status: number): Promise<void
 
 export async function updateUserRole(id: number, role: 'ADMIN' | 'USER'): Promise<void> {
   await http.patch<ApiResponse<null>>(`/admin/users/${id}/role`, { role })
+}
+
+export async function unlockUser(id: number): Promise<void> {
+  await http.post<ApiResponse<null>>(`/admin/users/${id}/unlock`)
 }
 
 export function getSessions(page = 1, size = 10): Promise<PageResponse<AdminSession>> {

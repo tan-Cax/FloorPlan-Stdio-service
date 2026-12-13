@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -64,6 +65,15 @@ public class AdminController {
     ) {
         adminUseCase.updateUserRole(id, request.role(), currentAdmin(httpRequest).id());
         return ApiResponse.ok("已更新用户角色", null);
+    }
+
+    @PostMapping("/users/{id}/unlock")
+    public ApiResponse<Void> unlockUser(
+            @PathVariable long id,
+            HttpServletRequest httpRequest
+    ) {
+        adminUseCase.unlockUser(id, currentAdmin(httpRequest).id());
+        return ApiResponse.ok("账号已解除登录锁定", null);
     }
 
     @GetMapping("/sessions")

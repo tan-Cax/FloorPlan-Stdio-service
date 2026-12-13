@@ -31,9 +31,13 @@ public class SchemaMigration implements ApplicationRunner {
         ensureColumn("users", "role", "TEXT NOT NULL DEFAULT 'USER'");
         ensureColumn("users", "status", "INTEGER NOT NULL DEFAULT 1");
         ensureColumn("users", "last_login_at", "INTEGER");
+        ensureColumn("users", "failed_login_count", "INTEGER NOT NULL DEFAULT 0");
+        ensureColumn("users", "failed_login_window_start", "INTEGER");
+        ensureColumn("users", "locked_until", "INTEGER");
 
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_users_role ON users (role)");
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_users_status ON users (status)");
+        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_users_locked_until ON users (locked_until)");
     }
 
     private void ensureColumn(String table, String column, String definition) {

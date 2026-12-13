@@ -16,6 +16,8 @@ public interface AdminUseCase {
 
     void updateUserRole(long id, String role, long currentAdminId);
 
+    void unlockUser(long id, long currentAdminId);
+
     PageResponse<AdminSessionResponse> listSessions(int page, int size);
 
     void revokeSession(long sessionId);

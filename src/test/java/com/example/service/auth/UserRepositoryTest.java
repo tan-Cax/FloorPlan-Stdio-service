@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
@@ -42,6 +43,9 @@ class UserRepositoryTest {
                     role          TEXT    NOT NULL DEFAULT 'USER',
                     status        INTEGER NOT NULL DEFAULT 1,
                     last_login_at INTEGER,
+                    failed_login_count       INTEGER NOT NULL DEFAULT 0,
+                    failed_login_window_start INTEGER,
+                    locked_until             INTEGER,
                     created_at    INTEGER NOT NULL,
                     updated_at    INTEGER NOT NULL
                 )
@@ -182,5 +186,109 @@ class UserRepositoryTest {
         assertThatThrownBy(() ->
                 repository.insert("ALICE@example.com", "hash2", "Alice 2", 2_000L, "USER"))
                 .isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    void recordLoginFailureCountsWithinWindowAndLocksAtFifthFailure() {
+        long id = repository.insert("alice@example.com", "hash", "Alice", 1_000L, "USER");
+        long window = Duration.ofMinutes(20).toMillis();
+        long lock = Duration.ofHours(12).toMillis();
+        long start = 10_000_000L;
+
+        for (int i = 1; i <= 4; i++) {
+            UserRepository.LoginFailureState state = repository.recordLoginFailure(
+                    id, start + i * 1_000L, window, 5, lock
+            ).orElseThrow();
+            assertThat(state.failedCount()).isEqualTo(i);
+            assertThat(state.lockedUntil()).isNull();
+        }
+
+        long fifthTime = start + 5_000L;
+        UserRepository.LoginFailureState locked = repository.recordLoginFailure(
+                id, fifthTime, window, 5, lock
+        ).orElseThrow();
+
+        assertThat(locked.failedCount()).isEqualTo(5);
+        assertThat(locked.windowStart()).isEqualTo(start + 1_000L);
+        assertThat(locked.lockedUntil()).isEqualTo(fifthTime + lock);
+        assertThat(locked.isLockedAt(fifthTime)).isTrue();
+
+        User user = repository.findById(id).orElseThrow();
+        assertThat(user.failedLoginCount()).isEqualTo(5);
+        assertThat(user.lockedUntil()).isEqualTo(fifthTime + lock);
+    }
+
+    @Test
+    void recordLoginFailureResetsWindowAfterTwentyMinutes() {
+        long id = repository.insert("alice@example.com", "hash", "Alice", 1_000L, "USER");
+        long window = Duration.ofMinutes(20).toMillis();
+        long start = 10_000_000L;
+
+        repository.recordLoginFailure(id, start, window, 5, Duration.ofHours(12).toMillis());
+        UserRepository.LoginFailureState state = repository.recordLoginFailure(
+                id, start + window + 1, window, 5, Duration.ofHours(12).toMillis()
+        ).orElseThrow();
+
+        assertThat(state.failedCount()).isEqualTo(1);
+        assertThat(state.windowStart()).isEqualTo(start + window + 1);
+        assertThat(state.lockedUntil()).isNull();
+    }
+
+    @Test
+    void recordLoginSuccessClearsFailuresAndUpdatesLastLogin() {
+        long id = repository.insert("alice@example.com", "hash", "Alice", 1_000L, "USER");
+        long window = Duration.ofMinutes(20).toMillis();
+        long lock = Duration.ofHours(12).toMillis();
+        long start = 10_000_000L;
+        for (int i = 0; i < 4; i++) {
+            repository.recordLoginFailure(id, start + i * 1_000L, window, 5, lock);
+        }
+
+        repository.recordLoginSuccess(id, start + 4_000L);
+
+        User user = repository.findById(id).orElseThrow();
+        assertThat(user.failedLoginCount()).isZero();
+        assertThat(user.failedLoginWindowStart()).isNull();
+        assertThat(user.lockedUntil()).isNull();
+        assertThat(user.lastLoginAt()).isEqualTo(start + 4_000L);
+    }
+
+    @Test
+    void clearLoginLockUnlocksWithoutChangingStatus() {
+        long id = repository.insert("alice@example.com", "hash", "Alice", 1_000L, "USER");
+        long window = Duration.ofMinutes(20).toMillis();
+        long lock = Duration.ofHours(12).toMillis();
+        long start = 10_000_000L;
+        for (int i = 0; i < 5; i++) {
+            repository.recordLoginFailure(id, start + i * 1_000L, window, 5, lock);
+        }
+        repository.updateStatus(id, 0, start + 6_000L);
+
+        repository.clearLoginLock(id, start + 7_000L);
+
+        User user = repository.findById(id).orElseThrow();
+        assertThat(user.failedLoginCount()).isZero();
+        assertThat(user.failedLoginWindowStart()).isNull();
+        assertThat(user.lockedUntil()).isNull();
+        assertThat(user.status()).isZero();
+    }
+
+    @Test
+    void failureAfterLockExpiryStartsNewWindow() {
+        long id = repository.insert("alice@example.com", "hash", "Alice", 1_000L, "USER");
+        long window = Duration.ofMinutes(20).toMillis();
+        long lock = Duration.ofHours(12).toMillis();
+        long start = 10_000_000L;
+        for (int i = 0; i < 5; i++) {
+            repository.recordLoginFailure(id, start + i * 1_000L, window, 5, lock);
+        }
+
+        long afterLock = start + lock + 60_000L;
+        UserRepository.LoginFailureState state = repository.recordLoginFailure(
+                id, afterLock, window, 5, lock
+        ).orElseThrow();
+
+        assertThat(state.failedCount()).isEqualTo(1);
+        assertThat(state.lockedUntil()).isNull();
     }
 }

@@ -6,6 +6,9 @@ public record AdminUserResponse(
         String nickname,
         String role,
         int status,
+        boolean locked,
+        Long lockedUntil,
+        int failedLoginCount,
         long createdAt,
         Long lastLoginAt
 ) {

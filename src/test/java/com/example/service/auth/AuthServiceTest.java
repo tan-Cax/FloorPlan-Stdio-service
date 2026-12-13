@@ -63,7 +63,7 @@ class AuthServiceTest {
                 return encodedPassword.equals("encoded:" + rawPassword);
             }
         };
-        authService = new AuthService(users, sessions, passwordEncoder, 7);
+        authService = new AuthService(users, sessions, passwordEncoder, 7, 20, 5, 12);
     }
 
     @Test
@@ -174,8 +174,17 @@ class AuthServiceTest {
     }
 
     @Test
-    void loginRejectsWrongPassword() {
+    void loginRejectsWrongPasswordAndRecordsFailure() {
         when(users.findByEmail("alice@example.com")).thenReturn(Optional.of(user(1)));
+        when(users.recordLoginFailure(
+                eq(1L),
+                anyLong(),
+                eq(Duration.ofMinutes(20).toMillis()),
+                eq(5),
+                eq(Duration.ofHours(12).toMillis())
+        )).thenReturn(Optional.of(
+                new UserRepository.LoginFailureState(1, 1_000L, null)
+        ));
 
         assertThatThrownBy(() -> authService.login(
                 new LoginRequest("alice@example.com", "wrong-password"),
@@ -187,7 +196,64 @@ class AuthServiceTest {
                     assertThat(ex.getMessage()).isEqualTo("邮箱或密码错误");
                 });
 
+        verify(users, never()).recordLoginSuccess(anyLong(), anyLong());
         verify(users, never()).touchLastLogin(anyLong(), anyLong());
+        verifyNoInteractions(sessions);
+    }
+
+    @Test
+    void loginLocksAccountAfterFifthFailure() {
+        when(users.findByEmail("alice@example.com")).thenReturn(Optional.of(user(1)));
+        long lockedUntil = System.currentTimeMillis() + Duration.ofHours(12).toMillis();
+        when(users.recordLoginFailure(
+                eq(1L),
+                anyLong(),
+                eq(Duration.ofMinutes(20).toMillis()),
+                eq(5),
+                eq(Duration.ofHours(12).toMillis())
+        )).thenReturn(Optional.of(
+                new UserRepository.LoginFailureState(5, 1_000L, lockedUntil)
+        ));
+
+        assertThatThrownBy(() -> authService.login(
+                new LoginRequest("alice@example.com", "wrong-password"),
+                "JUnit",
+                "127.0.0.1"
+        ))
+                .isInstanceOfSatisfying(ApiException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.LOCKED);
+                    assertThat(ex.getMessage())
+                            .contains("连续 5 次密码错误")
+                            .contains("12 小时");
+                });
+
+        verify(users, never()).recordLoginSuccess(anyLong(), anyLong());
+        verifyNoInteractions(sessions);
+    }
+
+    @Test
+    void loginRejectsLockedAccountBeforeCheckingPassword() {
+        User locked = new User(
+                1L, "alice@example.com", "encoded:password123", "Alice",
+                "USER", 1, null, 1_000L, 1_000L, 5, 900L,
+                System.currentTimeMillis() + Duration.ofHours(1).toMillis()
+        );
+        when(users.findByEmail("alice@example.com")).thenReturn(Optional.of(locked));
+
+        assertThatThrownBy(() -> authService.login(
+                new LoginRequest("alice@example.com", "password123"),
+                "JUnit",
+                "127.0.0.1"
+        ))
+                .isInstanceOfSatisfying(ApiException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.LOCKED);
+                    assertThat(ex.getMessage()).contains("账号已锁定");
+                });
+
+        verify(users, never()).recordLoginFailure(
+                anyLong(), anyLong(), anyLong(), org.mockito.ArgumentMatchers.anyInt(), anyLong()
+        );
+        verify(users, never()).recordLoginSuccess(anyLong(), anyLong());
         verifyNoInteractions(sessions);
     }
 
@@ -226,7 +292,10 @@ class AuthServiceTest {
 
         assertThat(result.user()).isEqualTo(new UserResponse(1L, "alice@example.com", "Alice", "USER"));
         assertThat(result.token()).hasSize(43);
-        verify(users).touchLastLogin(eq(1L), anyLong());
+        verify(users).recordLoginSuccess(eq(1L), anyLong());
+        verify(users, never()).recordLoginFailure(
+                anyLong(), anyLong(), anyLong(), org.mockito.ArgumentMatchers.anyInt(), anyLong()
+        );
 
         ArgumentCaptor<String> tokenHash = ArgumentCaptor.forClass(String.class);
         verify(sessions).insert(

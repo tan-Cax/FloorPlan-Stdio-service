@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -90,7 +91,8 @@ class AdminServiceTest {
         assertThat(response.page()).isEqualTo(1);
         assertThat(response.size()).isEqualTo(1);
         assertThat(response.items()).containsExactly(
-                new AdminUserResponse(5L, "bob@example.com", "Bob", "USER", 1, 1_000L, 2_000L)
+                new AdminUserResponse(5L, "bob@example.com", "Bob", "USER", 1,
+                        false, null, 0, 1_000L, 2_000L)
         );
     }
 
@@ -231,6 +233,46 @@ class AdminServiceTest {
 
         verify(users).updateRole(eq(5L), eq("ADMIN"), anyLong());
         verify(sessions, never()).revokeAllForUser(anyLong(), anyLong());
+    }
+
+    @Test
+    void listUsersMarksLockedUserAndKeepsFailureCount() {
+        long lockedUntil = System.currentTimeMillis() + Duration.ofHours(1).toMillis();
+        User locked = new User(
+                5L, "bob@example.com", "hash", "Bob", "USER", 1,
+                2_000L, 1_000L, 2_000L, 5, 1_500L, lockedUntil
+        );
+        when(users.countByKeyword(null)).thenReturn(1L);
+        when(users.findPage(null, 10, 0)).thenReturn(List.of(locked));
+
+        AdminUserResponse response = adminService.listUsers(1, 10, null).items().get(0);
+
+        assertThat(response.locked()).isTrue();
+        assertThat(response.lockedUntil()).isEqualTo(lockedUntil);
+        assertThat(response.failedLoginCount()).isEqualTo(5);
+    }
+
+    @Test
+    void unlockUserClearsLoginLock() {
+        when(users.findById(5L))
+                .thenReturn(Optional.of(user(5L, "bob@example.com", "Bob", "USER", 1, 1L, 2L)));
+
+        adminService.unlockUser(5L, 9L);
+
+        verify(users).clearLoginLock(eq(5L), anyLong());
+    }
+
+    @Test
+    void unlockUserRejectsUnknownUser() {
+        when(users.findById(5L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> adminService.unlockUser(5L, 9L))
+                .isInstanceOfSatisfying(ApiException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+                    assertThat(ex.getMessage()).isEqualTo("用户不存在");
+                });
+
+        verify(users, never()).clearLoginLock(anyLong(), anyLong());
     }
 
     @Test
