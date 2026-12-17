@@ -35,6 +35,13 @@ public class SchemaMigration implements ApplicationRunner {
         ensureColumn("users", "failed_login_window_start", "INTEGER");
         ensureColumn("users", "locked_until", "INTEGER");
 
+        ensureColumn("projects", "final_glb_file", "TEXT");
+        ensureColumn("projects", "room_summary_json", "TEXT");
+        ensureColumn("projects", "render_hash", "TEXT");
+        ensureColumn("projects", "render_updated_at", "INTEGER");
+        ensureColumn("projects", "revision", "INTEGER NOT NULL DEFAULT 0");
+        ensureColumn("projects", "published_at", "INTEGER");
+
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_users_role ON users (role)");
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_users_status ON users (status)");
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_users_locked_until ON users (locked_until)");

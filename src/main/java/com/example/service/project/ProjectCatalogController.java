@@ -86,6 +86,9 @@ public class ProjectCatalogController {
             @RequestParam(required = false) Integer planHeight,
             @RequestPart("plan") MultipartFile plan,
             @RequestPart(value = "thumbnail", required = false) MultipartFile thumbnail,
+            @RequestPart(value = "finalGlb", required = false) MultipartFile finalGlb,
+            @RequestParam(required = false) String renderHash,
+            @RequestParam(required = false) Long renderUpdatedAt,
             HttpServletRequest request
     ) {
         UserResponse user = currentUser(request);
@@ -96,11 +99,30 @@ public class ProjectCatalogController {
                 planWidth,
                 planHeight,
                 plan,
-                thumbnail
+                thumbnail,
+                finalGlb,
+                renderHash,
+                renderUpdatedAt
         );
-        log.info("[ProjectCatalog] sync-request userId={} clientProjectId={} name={}",
-                user.id(), clientProjectId, name);
+        log.info("[ProjectCatalog] sync-request userId={} clientProjectId={} name={} hasFinalGlb={}",
+                user.id(), clientProjectId, name, finalGlb != null && !finalGlb.isEmpty());
         return ApiResponse.ok("项目已发布", projects.sync(user.id(), command));
+    }
+
+    /**
+     * 兼容旧调用方/测试：不携带最终效果模型时仅同步项目元数据与图片。
+     */
+    public ApiResponse<RemoteProjectResponse> sync(
+            String clientProjectId,
+            String name,
+            int revision,
+            Integer planWidth,
+            Integer planHeight,
+            MultipartFile plan,
+            MultipartFile thumbnail,
+            HttpServletRequest request
+    ) {
+        return sync(clientProjectId, name, revision, planWidth, planHeight, plan, thumbnail, null, null, null, request);
     }
 
     private UserResponse currentUser(HttpServletRequest request) {

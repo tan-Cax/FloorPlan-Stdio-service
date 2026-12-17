@@ -17,6 +17,8 @@ public class ProjectRepository {
         Integer height = rs.wasNull() ? null : planHeight;
         long publishedAt = rs.getLong("published_at");
         Long published = rs.wasNull() ? null : publishedAt;
+        long renderUpdatedAtValue = rs.getLong("render_updated_at");
+        Long renderUpdatedAt = rs.wasNull() ? null : renderUpdatedAtValue;
 
         return new Project(
                 rs.getString("id"),
@@ -31,6 +33,8 @@ public class ProjectRepository {
                 rs.getString("thumbnail_file"),
                 rs.getString("final_glb_file"),
                 rs.getString("room_summary_json"),
+                rs.getString("render_hash"),
+                renderUpdatedAt,
                 rs.getInt("revision"),
                 rs.getLong("created_at"),
                 rs.getLong("updated_at"),
@@ -74,8 +78,9 @@ public class ProjectRepository {
                 "INSERT INTO projects " +
                         "(id, owner_user_id, client_project_id, name, status, plan_file, plan_content_type, " +
                         "plan_width, plan_height, thumbnail_file, final_glb_file, room_summary_json, " +
+                        "render_hash, render_updated_at, " +
                         "revision, created_at, updated_at, published_at) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 project.id(),
                 project.ownerUserId(),
                 project.clientProjectId(),
@@ -88,6 +93,8 @@ public class ProjectRepository {
                 project.thumbnailFile(),
                 project.finalGlbFile(),
                 project.roomSummaryJson(),
+                project.renderHash(),
+                project.renderUpdatedAt(),
                 project.revision(),
                 project.createdAt(),
                 project.updatedAt(),
@@ -99,8 +106,8 @@ public class ProjectRepository {
         jdbc.update(
                 "UPDATE projects SET name = ?, status = ?, plan_file = ?, plan_content_type = ?, " +
                         "plan_width = ?, plan_height = ?, thumbnail_file = ?, final_glb_file = ?, " +
-                        "room_summary_json = ?, revision = ?, updated_at = ?, published_at = ? " +
-                        "WHERE id = ?",
+                        "room_summary_json = ?, render_hash = ?, render_updated_at = ?, revision = ?, " +
+                        "updated_at = ?, published_at = ? WHERE id = ?",
                 project.name(),
                 project.status(),
                 project.planFile(),
@@ -110,6 +117,8 @@ public class ProjectRepository {
                 project.thumbnailFile(),
                 project.finalGlbFile(),
                 project.roomSummaryJson(),
+                project.renderHash(),
+                project.renderUpdatedAt(),
                 project.revision(),
                 project.updatedAt(),
                 project.publishedAt(),

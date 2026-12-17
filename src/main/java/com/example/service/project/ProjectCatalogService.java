@@ -58,6 +58,21 @@ public class ProjectCatalogService implements ProjectCatalogUseCase {
             storage.saveThumbnail(projectId, command.thumbnail());
         }
 
+        String finalGlbFile = existing == null ? null : existing.finalGlbFile();
+        String renderHash = existing == null ? null : existing.renderHash();
+        Long renderUpdatedAt = existing == null ? null : existing.renderUpdatedAt();
+        if (command.finalGlb() != null && !command.finalGlb().isEmpty()) {
+            ProjectAssetStorage.StoredRender render = storage.saveFinalGlb(projectId, command.finalGlb());
+            finalGlbFile = render.fileName();
+            String suppliedHash = command.renderHash();
+            renderHash = suppliedHash != null && !suppliedHash.isBlank()
+                    ? suppliedHash.trim()
+                    : render.sha256();
+            renderUpdatedAt = command.renderUpdatedAt() != null ? command.renderUpdatedAt() : now;
+            log.info("[ProjectCatalog] sync-render projectId={} bytes={} hash={}",
+                    projectId, render.bytes(), renderHash);
+        }
+
         Project project = new Project(
                 projectId,
                 userId,
@@ -69,8 +84,10 @@ public class ProjectCatalogService implements ProjectCatalogUseCase {
                 plan.width(),
                 plan.height(),
                 plan.thumbnailFile(),
-                existing == null ? null : existing.finalGlbFile(),
+                finalGlbFile,
                 existing == null ? null : existing.roomSummaryJson(),
+                renderHash,
+                renderUpdatedAt,
                 Math.max(0, command.revision()),
                 existing == null ? now : existing.createdAt(),
                 now,
@@ -153,7 +170,9 @@ public class ProjectCatalogService implements ProjectCatalogUseCase {
                 project.revision(),
                 project.createdAt(),
                 project.updatedAt(),
-                project.publishedAt()
+                project.publishedAt(),
+                project.renderHash(),
+                project.renderUpdatedAt()
         );
     }
 

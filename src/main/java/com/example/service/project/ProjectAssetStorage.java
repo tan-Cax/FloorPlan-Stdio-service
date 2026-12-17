@@ -18,6 +18,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Locale;
 
 @Component
@@ -25,6 +28,7 @@ public class ProjectAssetStorage {
 
     private static final Logger log = LoggerFactory.getLogger(ProjectAssetStorage.class);
     private static final int THUMBNAIL_MAX_WIDTH = 480;
+    private static final long MAX_FINAL_GLB_BYTES = 200L * 1024 * 1024;
 
     private final Path root;
 
@@ -108,6 +112,54 @@ public class ProjectAssetStorage {
         }
     }
 
+    public StoredRender saveFinalGlb(String projectId, MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw ApiException.badRequest("GLB 文件为空");
+        }
+        try {
+            byte[] bytes = file.getBytes();
+            if (bytes.length < 12 || bytes.length > MAX_FINAL_GLB_BYTES) {
+                throw ApiException.badRequest("最终效果模型文件大小无效");
+            }
+            if (bytes[0] != 'g' || bytes[1] != 'l' || bytes[2] != 'T' || bytes[3] != 'F') {
+                throw ApiException.badRequest("最终效果文件不是有效的 GLB");
+            }
+            int version = (bytes[4] & 0xff)
+                    | ((bytes[5] & 0xff) << 8)
+                    | ((bytes[6] & 0xff) << 16)
+                    | ((bytes[7] & 0xff) << 24);
+            if (version != 2) {
+                throw ApiException.badRequest("仅支持 glTF 2.0 GLB");
+            }
+            String fileName = "final.glb";
+            Path dir = projectDir(projectId);
+            Files.createDirectories(dir);
+            Files.write(
+                    dir.resolve(fileName),
+                    bytes,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING
+            );
+            String sha256 = sha256(bytes);
+            log.info("[ProjectAsset] saveFinalGlb projectId={} bytes={} sha256={}",
+                    projectId, bytes.length, sha256);
+            return new StoredRender(fileName, sha256, bytes.length);
+        } catch (ApiException ex) {
+            throw ex;
+        } catch (IOException ex) {
+            throw new IllegalStateException("保存最终效果模型失败", ex);
+        }
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(bytes));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 not available", ex);
+        }
+    }
+
     public Path resolve(String projectId, String fileName) {
         if (fileName == null || fileName.isBlank()) {
             throw ApiException.notFound("文件不存在");
@@ -174,6 +226,13 @@ public class ProjectAssetStorage {
             int width,
             int height,
             String thumbnailFile
+    ) {
+    }
+
+    public record StoredRender(
+            String fileName,
+            String sha256,
+            int bytes
     ) {
     }
 }
