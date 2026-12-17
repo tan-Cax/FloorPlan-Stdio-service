@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>FloorPlan Studio · 只读分享</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    .page { max-width: 1080px; margin: 0 auto; padding: 18px 16px 36px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 16px; }
+    .brand small { font-weight: 500; color: #94a3b8; font-size: 11px; }
+    .card {
+      margin-top: 16px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .hero { padding: 18px; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
+    .hero h1 { margin: 0 0 6px; font-size: 22px; }
+    .meta { color: #94a3b8; font-size: 12px; line-height: 1.7; }
+    .pill { display: inline-flex; padding: 3px 9px; border-radius: 999px; background: #0b3b2e; color: #6ee7b7; font-size: 11px; font-weight: 700; }
+    .viewer {
+      position: relative;
+      height: 56vh;
+      min-height: 340px;
+      background: radial-gradient(circle at 50% 35%, #1e293b, #0b1220 70%);
+      border-top: 1px solid #334155;
+      border-bottom: 1px solid #334155;
+      overflow: hidden;
+    }
+    .viewer-canvas { width: 100%; height: 100%; }
+    .viewer-canvas canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    .viewer-placeholder {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 10px;
+      color: #94a3b8; font-size: 13px; padding: 18px; text-align: center;
+    }
+    .viewer-placeholder img { max-width: 88%; max-height: 55%; object-fit: contain; border-radius: 10px; opacity: .85; }
+    .viewer-loading {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      padding: 9px 14px; border-radius: 999px; background: rgba(15, 23, 42, .82);
+      border: 1px solid #334155; color: #cbd5e1; font-size: 12px; pointer-events: none;
+    }
+    .viewer-actions { position: absolute; right: 12px; top: 12px; display: flex; gap: 8px; z-index: 3; flex-wrap: wrap; justify-content: flex-end; }
+    .btn {
+      border: 1px solid #475569; background: #1e293b; color: #e2e8f0;
+      border-radius: 9px; padding: 8px 12px; font-size: 12px; font-weight: 700;
+      text-decoration: none; cursor: pointer;
+    }
+    .btn.primary { background: #2563eb; border-color: #1d4ed8; color: #fff; }
+    .content { padding: 16px 18px 20px; }
+    .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+    .section-head h2 { margin: 0; font-size: 15px; }
+    .section-head span { color: #94a3b8; font-size: 12px; }
+    .rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .room { padding: 11px 12px; border-radius: 11px; background: #0f172a; border: 1px solid #334155; }
+    .room-name { font-size: 13px; font-weight: 700; margin-bottom: 5px; }
+    .room-area { font-size: 20px; font-weight: 800; color: #7dd3fc; }
+    .room-area small { font-size: 11px; font-weight: 500; color: #94a3b8; }
+    .room-meta { margin-top: 5px; font-size: 11px; color: #94a3b8; }
+    .empty { color: #94a3b8; font-size: 13px; line-height: 1.7; }
+    .error { margin: 20px; padding: 18px; border-radius: 14px; background: #3b0d0d; border: 1px solid #7f1d1d; color: #fecaca; }
+    .ar-hint { margin-top: 12px; color: #94a3b8; font-size: 11px; line-height: 1.6; }
+    @media (max-width: 640px) {
+      .page { padding: 12px 10px 28px; }
+      .hero h1 { font-size: 19px; }
+      .viewer { height: 48vh; min-height: 300px; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/share/vendor/three.module.js",
+        "three/addons/": "/share/vendor/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="page">
+    <div class="brand">FloorPlan Studio <small>只读分享 · 3D 查看 / AR 预览</small></div>
+    <div id="app" class="card">
+      <div class="hero">
+        <div>
+          <h1 id="title">正在加载分享内容...</h1>
+          <div class="meta" id="meta"></div>
+        </div>
+        <div><span class="pill">只读分享</span></div>
+      </div>
+      <div class="viewer" id="viewer">
+        <div class="viewer-canvas" id="viewerCanvas"></div>
+        <div class="viewer-loading" id="viewerLoading" hidden>正在加载 3D 模型...</div>
+        <div class="viewer-placeholder" id="viewerPlaceholder" hidden></div>
+        <div class="viewer-actions" id="viewerActions" hidden></div>
+      </div>
+      <div class="content" id="content">
+        <div class="section-head">
+          <h2>房间面积列表</h2>
+          <span id="roomTotal"></span>
+        </div>
+        <div class="rooms" id="rooms"></div>
+        <p class="ar-hint" id="arHint"></p>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const token = decodeURIComponent(location.pathname.split('/').filter(Boolean)[1] || '');
+    const titleEl = document.getElementById('title');
+    const metaEl = document.getElementById('meta');
+    const viewerEl = document.getElementById('viewer');
+    const viewerCanvasEl = document.getElementById('viewerCanvas');
+    const loadingEl = document.getElementById('viewerLoading');
+    const placeholderEl = document.getElementById('viewerPlaceholder');
+    const actionsEl = document.getElementById('viewerActions');
+    const roomsEl = document.getElementById('rooms');
+    const roomTotalEl = document.getElementById('roomTotal');
+    const arHintEl = document.getElementById('arHint');
+    const contentEl = document.getElementById('content');
+
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      }[ch]));
+    }
+
+    function formatTime(ms) {
+      if (!ms) return '';
+      try { return new Date(Number(ms)).toLocaleString(); } catch { return ''; }
+    }
+
+    function showError(message) {
+      titleEl.textContent = '分享链接无法访问';
+      metaEl.textContent = '';
+      viewerCanvasEl.hidden = true;
+      actionsEl.hidden = true;
+      loadingEl.hidden = true;
+      placeholderEl.hidden = false;
+      placeholderEl.innerHTML = `<div class="error">${escapeHtml(message)}</div>`;
+      contentEl.style.display = 'none';
+    }
+
+    function renderRooms(summary) {
+      const rooms = Array.isArray(summary) ? summary : [];
+      roomTotalEl.textContent = rooms.length ? `共 ${rooms.length} 个房间` : '';
+      if (!rooms.length) {
+        roomsEl.innerHTML = '<div class="empty">分享数据中暂无房间面积摘要。发布项目时会在 PC 端同步房间清单与面积。</div>';
+        return;
+      }
+      roomsEl.innerHTML = rooms.map((room) => {
+        const name = escapeHtml(room.name || '未命名房间');
+        const area = Number(room.areaM2 ?? room.area ?? 0);
+        const perimeter = Number(room.perimeterMm ?? 0);
+        const source = room.source === 'manual' ? '手动' : room.source === 'auto' ? '自动识别' : '';
+        return `
+          <div class="room">
+            <div class="room-name">${name}${source ? ` · ${source}` : ''}</div>
+            <div class="room-area">${Number.isFinite(area) ? area.toFixed(1) : '0.0'} <small>㎡</small></div>
+            <div class="room-meta">周长 ${Math.round(Number.isFinite(perimeter) ? perimeter : 0)} mm</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function showViewerFallback(html) {
+      placeholderEl.hidden = false;
+      placeholderEl.innerHTML = html;
+    }
+
+    async function setupViewer(data) {
+      const glbUrl = data.glbUrl;
+      const thumbUrl = data.thumbnailUrl;
+      if (!glbUrl) {
+        showViewerFallback(`
+          ${thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="户型图缩略图" />` : ''}
+          <div>该项目暂未生成 3D 效果（GLB），仅展示房间面积信息。</div>
+        `);
+        arHintEl.textContent = '';
+        return;
+      }
+
+      actionsEl.hidden = false;
+      actionsEl.innerHTML = `
+        <a class="btn" href="${escapeHtml(glbUrl)}" download>下载 GLB</a>
+      `;
+
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      } catch (error) {
+        showViewerFallback(`
+          ${thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="户型图缩略图" />` : ''}
+          <div>当前浏览器不支持 WebGL，无法显示 3D 模型。<br/>可点击右上角“下载 GLB”。</div>
+        `);
+        arHintEl.textContent = 'AR 预览需要支持 WebGL / WebXR 的 Android Chrome。';
+        return;
+      }
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(viewerCanvasEl.clientWidth || 800, viewerCanvasEl.clientHeight || 360);
+      renderer.xr.enabled = true;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      viewerCanvasEl.appendChild(renderer.domElement);
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0b1220);
+      const camera = new THREE.PerspectiveCamera(
+        45,
+        (viewerCanvasEl.clientWidth || 800) / (viewerCanvasEl.clientHeight || 360),
+        0.01,
+        2000
+      );
+      camera.position.set(5, 5, 8);
+
+      const hemi = new THREE.HemisphereLight(0xffffff, 0x334155, 2.2);
+      scene.add(hemi);
+      const dir = new THREE.DirectionalLight(0xffffff, 2.2);
+      dir.position.set(5, 10, 7);
+      scene.add(dir);
+      const dir2 = new THREE.DirectionalLight(0xffffff, 0.8);
+      dir2.position.set(-6, 4, -5);
+      scene.add(dir2);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.minDistance = 0.2;
+      controls.maxDistance = 200;
+      controls.target.set(0, 0, 0);
+
+      const resize = () => {
+        const w = viewerCanvasEl.clientWidth || 800;
+        const h = viewerCanvasEl.clientHeight || 360;
+        renderer.setSize(w, h);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      };
+      window.addEventListener('resize', resize);
+
+      let loaded = false;
+      const loader = new GLTFLoader();
+      loadingEl.hidden = false;
+      loader.load(
+        glbUrl,
+        (gltf) => {
+          loadingEl.hidden = true;
+          loaded = true;
+          const model = gltf.scene || gltf.scenes?.[0];
+          if (!model) {
+            showViewerFallback('<div>模型内容为空。</div>');
+            return;
+          }
+          scene.add(model);
+          model.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(model);
+          const size = box.getSize(new THREE.Vector3());
+          const center = box.getCenter(new THREE.Vector3());
+          const maxDim = Math.max(size.x, size.y, size.z, 0.01);
+          const scale = 4 / maxDim;
+          model.scale.setScalar(scale);
+          model.position.sub(center.multiplyScalar(scale));
+          const radius = 2;
+          camera.position.set(radius * 1.6, radius * 1.25, radius * 1.9);
+          camera.near = Math.max(0.01, maxDim / 500);
+          camera.far = Math.max(100, maxDim * 50);
+          camera.updateProjectionMatrix();
+          controls.target.set(0, 0, 0);
+          controls.update();
+          renderer.setAnimationLoop(() => {
+            controls.update();
+            renderer.render(scene, camera);
+          });
+        },
+        (event) => {
+          if (event?.total) {
+            loadingEl.textContent = `正在加载 3D 模型... ${Math.round((event.loaded / event.total) * 100)}%`;
+          }
+        },
+        () => {
+          loadingEl.hidden = true;
+          showViewerFallback(`
+            ${thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="户型图缩略图" />` : ''}
+            <div>3D 模型加载失败，请刷新重试或下载 GLB。</div>
+          `);
+        }
+      );
+
+      // WebXR / AR 预览：支持时出现 AR 按钮，不支持时给出降级提示。
+      let arSupported = false;
+      try {
+        if (navigator.xr && navigator.xr.isSessionSupported) {
+          arSupported = await navigator.xr.isSessionSupported('immersive-ar');
+        }
+      } catch {
+        arSupported = false;
+      }
+      if (arSupported) {
+        try {
+          const { ARButton } = await import('three/addons/webxr/ARButton.js');
+          const arButton = ARButton.createButton(renderer, {
+            requiredFeatures: ['hit-test'],
+            optionalFeatures: ['local-floor', 'dom-overlay'],
+            domOverlay: { root: document.body },
+          });
+          arButton.classList.add('btn', 'primary');
+          actionsEl.appendChild(arButton);
+          arHintEl.textContent = '点击右上方“进入 AR”可在现实场景中查看模型；单指旋转、双指缩放模型。';
+        } catch {
+          arHintEl.textContent = '当前浏览器 WebXR AR 初始化失败，请使用最新版 Android Chrome 或下载 GLB 查看。';
+        }
+      } else {
+        arHintEl.textContent = '当前浏览器/设备不支持 WebXR AR；在支持 AR 的 Android Chrome 上打开本页可进入 AR 预览，或先下载 GLB 查看。';
+      }
+      void loaded;
+    }
+
+    async function load() {
+      if (!token) {
+        showError('链接中缺少分享令牌');
+        return;
+      }
+      try {
+        const response = await fetch(`/api/share/${encodeURIComponent(token)}`, { cache: 'no-store' });
+        const payload = await response.json().catch(() => null);
+        if (!response.ok || !payload || payload.success === false || !payload.data) {
+          const message = payload && payload.message ? payload.message : `加载分享失败（HTTP ${response.status}）`;
+          showError(message);
+          return;
+        }
+        const data = payload.data;
+        document.title = `${data.name || '户型'} · 只读分享`;
+        titleEl.textContent = data.name || '未命名项目';
+        const parts = ['只读分享'];
+        if (data.ownerNickname) parts.push(`发布者：${data.ownerNickname}`);
+        if (data.expiresAt) parts.push(`有效期至 ${formatTime(data.expiresAt)}`);
+        else parts.push('长期有效');
+        parts.push(`访问次数：${data.accessCount ?? 1}`);
+        metaEl.textContent = parts.join(' · ');
+        renderRooms(data.roomSummary);
+        await setupViewer(data);
+      } catch (error) {
+        showError('无法连接服务器，请稍后重试');
+      }
+    }
+
+    load();
+  </script>
+</body>
+</html>

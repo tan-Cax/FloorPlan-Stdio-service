@@ -42,6 +42,39 @@ public class SchemaMigration implements ApplicationRunner {
         ensureColumn("projects", "revision", "INTEGER NOT NULL DEFAULT 0");
         ensureColumn("projects", "published_at", "INTEGER");
 
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS project_members (
+                    project_id TEXT    NOT NULL,
+                    user_id    INTEGER NOT NULL,
+                    role       TEXT    NOT NULL DEFAULT 'VIEWER',
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (project_id, user_id),
+                    FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE CASCADE,
+                    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS project_shares (
+                    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id   TEXT    NOT NULL,
+                    token_hash   TEXT    NOT NULL UNIQUE,
+                    expires_at   INTEGER,
+                    revoked_at   INTEGER,
+                    access_count INTEGER NOT NULL DEFAULT 0,
+                    created_by   INTEGER NOT NULL,
+                    created_at   INTEGER NOT NULL,
+                    FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE CASCADE
+                )
+                """);
+        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_project_members_user ON project_members (user_id)");
+        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_project_shares_project ON project_shares (project_id)");
+        // 旧库回填：已有项目的所有者写入 project_members，保证成员/权限统一。
+        jdbc.execute("""
+                INSERT OR IGNORE INTO project_members (project_id, user_id, role, created_at, updated_at)
+                SELECT id, owner_user_id, 'OWNER', created_at, updated_at FROM projects
+                """);
+
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_users_role ON users (role)");
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_users_status ON users (status)");
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_users_locked_until ON users (locked_until)");

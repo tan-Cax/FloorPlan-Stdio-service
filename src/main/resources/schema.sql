@@ -72,3 +72,40 @@ CREATE TABLE IF NOT EXISTS projects (
 
 CREATE INDEX IF NOT EXISTS idx_projects_owner_updated
     ON projects (owner_user_id, updated_at);
+
+-- ============================================================================
+--  项目成员与角色：OWNER / EDITOR / VIEWER（FR-10）
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS project_members (
+    project_id TEXT    NOT NULL,
+    user_id    INTEGER NOT NULL,
+    role       TEXT    NOT NULL DEFAULT 'VIEWER',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (project_id, user_id),
+    FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_members_user
+    ON project_members (user_id);
+
+-- ============================================================================
+--  只读分享链接：仅保存 token 的 SHA-256 哈希（FR-08 / FR-10）
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS project_shares (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id   TEXT    NOT NULL,
+    token_hash   TEXT    NOT NULL UNIQUE,
+    expires_at   INTEGER,
+    revoked_at   INTEGER,
+    access_count INTEGER NOT NULL DEFAULT 0,
+    created_by   INTEGER NOT NULL,
+    created_at   INTEGER NOT NULL,
+    FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_shares_project
+    ON project_shares (project_id);

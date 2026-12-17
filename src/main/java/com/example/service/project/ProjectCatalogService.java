@@ -5,9 +5,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -25,9 +27,9 @@ public class ProjectCatalogService implements ProjectCatalogUseCase {
 
     @Override
     public List<RemoteProjectResponse> list(long userId) {
-        List<RemoteProjectResponse> result = projects.findByOwner(userId)
+        List<RemoteProjectResponse> result = projects.findAccessibleByUser(userId)
                 .stream()
-                .map(this::toResponse)
+                .map(project -> toResponse(project, roleFor(userId, project)))
                 .toList();
         log.info("[ProjectCatalog] list userId={} count={}", userId, result.size());
         return result;
@@ -35,8 +37,9 @@ public class ProjectCatalogService implements ProjectCatalogUseCase {
 
     @Override
     public RemoteProjectResponse detail(long userId, String projectId) {
-        RemoteProjectResponse response = toResponse(requireOwner(userId, projectId));
-        log.info("[ProjectCatalog] detail userId={} projectId={}", userId, projectId);
+        Access access = requireAccess(userId, projectId);
+        RemoteProjectResponse response = toResponse(access.project(), access.role());
+        log.info("[ProjectCatalog] detail userId={} projectId={} role={}", userId, projectId, access.role());
         return response;
     }
 
@@ -48,9 +51,17 @@ public class ProjectCatalogService implements ProjectCatalogUseCase {
         if (name.length() > 80) {
             throw ApiException.badRequest("项目名称最多 80 个字符");
         }
+        String summary = normalizeSummary(command.roomSummaryJson());
 
         long now = System.currentTimeMillis();
         Project existing = projects.findByOwnerAndClientProjectId(userId, clientProjectId).orElse(null);
+        if (existing == null) {
+            // 协作者本地同步同一 clientProjectId 时也允许更新（按可访问项目定位）
+            existing = projects.findAccessibleByClientProjectId(userId, clientProjectId).orElse(null);
+            if (existing != null && !canEdit(userId, existing)) {
+                throw ApiException.forbidden("无权更新该项目");
+            }
+        }
         String projectId = existing == null ? newId() : existing.id();
 
         ProjectAssetStorage.StoredPlan plan = storage.savePlan(projectId, command.plan());
@@ -73,9 +84,13 @@ public class ProjectCatalogService implements ProjectCatalogUseCase {
                     projectId, render.bytes(), renderHash);
         }
 
+        String roomSummary = summary != null
+                ? summary
+                : (existing == null ? null : existing.roomSummaryJson());
+
         Project project = new Project(
                 projectId,
-                userId,
+                existing == null ? userId : existing.ownerUserId(),
                 clientProjectId,
                 name.trim(),
                 "PUBLISHED",
@@ -85,7 +100,7 @@ public class ProjectCatalogService implements ProjectCatalogUseCase {
                 plan.height(),
                 plan.thumbnailFile(),
                 finalGlbFile,
-                existing == null ? null : existing.roomSummaryJson(),
+                roomSummary,
                 renderHash,
                 renderUpdatedAt,
                 Math.max(0, command.revision()),
@@ -96,19 +111,24 @@ public class ProjectCatalogService implements ProjectCatalogUseCase {
 
         if (existing == null) {
             projects.insert(project);
+            projects.insertMember(projectId, userId, "OWNER", now);
             log.info("[ProjectCatalog] sync-created userId={} projectId={} clientProjectId={}",
                     userId, projectId, clientProjectId);
         } else {
             projects.update(project);
+            if (existing.ownerUserId() == userId) {
+                projects.insertMember(projectId, userId, "OWNER", now);
+            }
             log.info("[ProjectCatalog] sync-updated userId={} projectId={} clientProjectId={}",
                     userId, projectId, clientProjectId);
         }
-        return toResponse(project);
+        String role = existing == null ? "OWNER" : roleFor(userId, project);
+        return toResponse(project, role);
     }
 
     @Override
     public ProjectFile planFile(long userId, String projectId) {
-        Project project = requireOwner(userId, projectId);
+        Project project = requireAccess(userId, projectId).project();
         if (project.planFile() == null) {
             throw ApiException.notFound("项目没有户型图");
         }
@@ -121,7 +141,7 @@ public class ProjectCatalogService implements ProjectCatalogUseCase {
 
     @Override
     public ProjectFile thumbnailFile(long userId, String projectId) {
-        Project project = requireOwner(userId, projectId);
+        Project project = requireAccess(userId, projectId).project();
         String file = project.thumbnailFile() == null ? project.planFile() : project.thumbnailFile();
         if (file == null) {
             throw ApiException.notFound("项目没有缩略图");
@@ -135,7 +155,7 @@ public class ProjectCatalogService implements ProjectCatalogUseCase {
 
     @Override
     public ProjectFile finalFile(long userId, String projectId) {
-        Project project = requireOwner(userId, projectId);
+        Project project = requireAccess(userId, projectId).project();
         if (project.finalGlbFile() == null) {
             throw ApiException.notFound("最终效果尚未生成");
         }
@@ -146,16 +166,29 @@ public class ProjectCatalogService implements ProjectCatalogUseCase {
         );
     }
 
-    private Project requireOwner(long userId, String projectId) {
+    public Access requireAccess(long userId, String projectId) {
         Project project = projects.findById(projectId)
                 .orElseThrow(() -> ApiException.notFound("项目不存在"));
-        if (project.ownerUserId() != userId) {
+        String role = roleFor(userId, project);
+        if (role == null) {
             throw ApiException.forbidden("无权访问该项目");
         }
-        return project;
+        return new Access(project, role);
     }
 
-    private RemoteProjectResponse toResponse(Project project) {
+    private String roleFor(long userId, Project project) {
+        if (project.ownerUserId() == userId) {
+            return "OWNER";
+        }
+        return projects.findMemberRole(project.id(), userId).orElse(null);
+    }
+
+    private boolean canEdit(long userId, Project project) {
+        String role = roleFor(userId, project);
+        return "OWNER".equals(role) || "EDITOR".equals(role);
+    }
+
+    private RemoteProjectResponse toResponse(Project project, String role) {
         String base = "/api/projects/" + project.id();
         return new RemoteProjectResponse(
                 project.id(),
@@ -172,8 +205,30 @@ public class ProjectCatalogService implements ProjectCatalogUseCase {
                 project.updatedAt(),
                 project.publishedAt(),
                 project.renderHash(),
-                project.renderUpdatedAt()
+                project.renderUpdatedAt(),
+                role
         );
+    }
+
+    private static String normalizeSummary(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String value = raw.trim();
+        if (value.length() > 100_000) {
+            throw ApiException.badRequest("房间摘要过大");
+        }
+        try {
+            var node = new ObjectMapper().readTree(value);
+            if (node == null || !node.isArray()) {
+                throw ApiException.badRequest("房间摘要必须是 JSON 数组");
+            }
+        } catch (ApiException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw ApiException.badRequest("房间摘要不是合法 JSON");
+        }
+        return value;
     }
 
     private static String requireText(String value, String field) {
@@ -185,5 +240,8 @@ public class ProjectCatalogService implements ProjectCatalogUseCase {
 
     private static String newId() {
         return UUID.randomUUID().toString().replace("-", "");
+    }
+
+    public record Access(Project project, String role) {
     }
 }

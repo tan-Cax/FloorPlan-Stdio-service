@@ -89,6 +89,7 @@ public class ProjectCatalogController {
             @RequestPart(value = "finalGlb", required = false) MultipartFile finalGlb,
             @RequestParam(required = false) String renderHash,
             @RequestParam(required = false) Long renderUpdatedAt,
+            @RequestParam(required = false) String roomSummaryJson,
             HttpServletRequest request
     ) {
         UserResponse user = currentUser(request);
@@ -102,7 +103,8 @@ public class ProjectCatalogController {
                 thumbnail,
                 finalGlb,
                 renderHash,
-                renderUpdatedAt
+                renderUpdatedAt,
+                roomSummaryJson
         );
         log.info("[ProjectCatalog] sync-request userId={} clientProjectId={} name={} hasFinalGlb={}",
                 user.id(), clientProjectId, name, finalGlb != null && !finalGlb.isEmpty());
@@ -122,7 +124,7 @@ public class ProjectCatalogController {
             MultipartFile thumbnail,
             HttpServletRequest request
     ) {
-        return sync(clientProjectId, name, revision, planWidth, planHeight, plan, thumbnail, null, null, null, request);
+        return sync(clientProjectId, name, revision, planWidth, planHeight, plan, thumbnail, null, null, null, null, request);
     }
 
     private UserResponse currentUser(HttpServletRequest request) {

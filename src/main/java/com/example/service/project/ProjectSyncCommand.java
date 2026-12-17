@@ -12,8 +12,25 @@ public record ProjectSyncCommand(
         MultipartFile thumbnail,
         MultipartFile finalGlb,
         String renderHash,
-        Long renderUpdatedAt
+        Long renderUpdatedAt,
+        String roomSummaryJson
 ) {
+    public ProjectSyncCommand(
+            String clientProjectId,
+            String name,
+            int revision,
+            Integer planWidth,
+            Integer planHeight,
+            MultipartFile plan,
+            MultipartFile thumbnail,
+            MultipartFile finalGlb,
+            String renderHash,
+            Long renderUpdatedAt
+    ) {
+        this(clientProjectId, name, revision, planWidth, planHeight, plan, thumbnail,
+                finalGlb, renderHash, renderUpdatedAt, null);
+    }
+
     public ProjectSyncCommand(
             String clientProjectId,
             String name,
@@ -23,6 +40,7 @@ public record ProjectSyncCommand(
             MultipartFile plan,
             MultipartFile thumbnail
     ) {
-        this(clientProjectId, name, revision, planWidth, planHeight, plan, thumbnail, null, null, null);
+        this(clientProjectId, name, revision, planWidth, planHeight, plan, thumbnail,
+                null, null, null, null);
     }
 }

@@ -56,6 +56,111 @@ public class ProjectRepository {
         );
     }
 
+    public List<Project> findAccessibleByUser(long userId) {
+        return jdbc.query(
+                "SELECT p.* FROM projects p " +
+                        "JOIN project_members m ON m.project_id = p.id " +
+                        "WHERE m.user_id = ? ORDER BY p.updated_at DESC",
+                ROW_MAPPER,
+                userId
+        );
+    }
+
+    public Optional<String> findMemberRole(String projectId, long userId) {
+        return jdbc.query(
+                "SELECT role FROM project_members WHERE project_id = ? AND user_id = ?",
+                (rs, rowNum) -> rs.getString("role"),
+                projectId,
+                userId
+        ).stream().findFirst();
+    }
+
+    public Optional<Project> findAccessibleByClientProjectId(long userId, String clientProjectId) {
+        return jdbc.query(
+                "SELECT p.* FROM projects p " +
+                        "WHERE p.client_project_id = ? AND (" +
+                        "p.owner_user_id = ? OR EXISTS (" +
+                        "SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.user_id = ?" +
+                        ")) ORDER BY p.updated_at DESC",
+                ROW_MAPPER,
+                clientProjectId,
+                userId,
+                userId
+        ).stream().findFirst();
+    }
+
+    public void insertMember(String projectId, long userId, String role, long now) {
+        jdbc.update(
+                "INSERT OR IGNORE INTO project_members (project_id, user_id, role, created_at, updated_at) " +
+                        "VALUES (?, ?, ?, ?, ?)",
+                projectId,
+                userId,
+                role,
+                now,
+                now
+        );
+    }
+
+    public List<ProjectMember> listMembers(String projectId) {
+        return jdbc.query(
+                "SELECT project_id, user_id, role, created_at, updated_at " +
+                        "FROM project_members WHERE project_id = ? ORDER BY " +
+                        "CASE role WHEN 'OWNER' THEN 0 WHEN 'EDITOR' THEN 1 ELSE 2 END, user_id",
+                (rs, rowNum) -> new ProjectMember(
+                        rs.getString("project_id"),
+                        rs.getLong("user_id"),
+                        rs.getString("role"),
+                        rs.getLong("created_at"),
+                        rs.getLong("updated_at")
+                ),
+                projectId
+        );
+    }
+
+    public Optional<ProjectMember> findMember(String projectId, long userId) {
+        return jdbc.query(
+                "SELECT project_id, user_id, role, created_at, updated_at " +
+                        "FROM project_members WHERE project_id = ? AND user_id = ?",
+                (rs, rowNum) -> new ProjectMember(
+                        rs.getString("project_id"),
+                        rs.getLong("user_id"),
+                        rs.getString("role"),
+                        rs.getLong("created_at"),
+                        rs.getLong("updated_at")
+                ),
+                projectId,
+                userId
+        ).stream().findFirst();
+    }
+
+    public int countMembersByRole(String projectId, String role) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM project_members WHERE project_id = ? AND role = ?",
+                Integer.class,
+                projectId,
+                role
+        );
+        return count == null ? 0 : count;
+    }
+
+    public void updateMemberRole(String projectId, long userId, String role, long now) {
+        jdbc.update(
+                "UPDATE project_members SET role = ?, updated_at = ? WHERE project_id = ? AND user_id = ?",
+                role,
+                now,
+                projectId,
+                userId
+        );
+    }
+
+    public void deleteMember(String projectId, long userId) {
+        jdbc.update(
+                "DELETE FROM project_members WHERE project_id = ? AND user_id = ?",
+                projectId,
+                userId
+        );
+    }
+
     public Optional<Project> findById(String id) {
         return jdbc.query(
                 "SELECT * FROM projects WHERE id = ?",
