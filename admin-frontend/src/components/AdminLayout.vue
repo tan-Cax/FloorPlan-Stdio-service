@@ -27,6 +27,7 @@ async function handleLogout() {
         <RouterLink class="nav-link" to="/dashboard">概览</RouterLink>
         <RouterLink class="nav-link" to="/users">用户管理</RouterLink>
         <RouterLink class="nav-link" to="/sessions">会话管理</RouterLink>
+        <RouterLink class="nav-link" to="/versions">版本管理</RouterLink>
         <RouterLink class="nav-link" to="/system">系统信息</RouterLink>
       </nav>
 

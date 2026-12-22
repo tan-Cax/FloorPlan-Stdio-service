@@ -34,6 +34,12 @@ const router = createRouter({
           meta: { title: '会话管理' },
         },
         {
+          path: 'versions',
+          name: 'versions',
+          component: () => import('../views/VersionView.vue'),
+          meta: { title: '版本管理' },
+        },
+        {
           path: 'system',
           name: 'system',
           component: () => import('../views/SystemView.vue'),

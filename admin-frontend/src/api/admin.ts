@@ -58,6 +58,25 @@ export interface SystemInfo {
   serverTime: string
 }
 
+export type AppPlatform = 'android' | 'windows'
+
+export interface AppVersionItem {
+  id: number
+  platform: AppPlatform
+  versionCode: number
+  versionName: string
+  fileName: string
+  sizeBytes: number
+  sha256: string
+  releaseNotes: string
+  forceUpdate: boolean
+  minSupportedVersion: number
+  status: 'DRAFT' | 'PUBLISHED' | 'OFFLINE'
+  createdAt: number
+  publishedAt: number | null
+  downloadUrl: string | null
+}
+
 async function getData<T>(url: string, params?: Record<string, unknown>): Promise<T> {
   const { data } = await http.get<ApiResponse<T>>(url, { params })
   return data.data
@@ -93,4 +112,30 @@ export async function revokeSession(id: number): Promise<void> {
 
 export function getSystem(): Promise<SystemInfo> {
   return getData<SystemInfo>('/admin/system')
+}
+
+export function getAppVersions(platform = ''): Promise<AppVersionItem[]> {
+  return getData<AppVersionItem[]>('/admin/app-versions', platform ? { platform } : undefined)
+}
+
+export async function uploadAppVersion(formData: FormData): Promise<AppVersionItem> {
+  const { data } = await http.post<ApiResponse<AppVersionItem>>('/admin/app-versions', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 300000,
+  })
+  return data.data
+}
+
+export async function publishAppVersion(id: number): Promise<AppVersionItem> {
+  const { data } = await http.patch<ApiResponse<AppVersionItem>>(`/admin/app-versions/${id}/publish`)
+  return data.data
+}
+
+export async function offlineAppVersion(id: number): Promise<AppVersionItem> {
+  const { data } = await http.patch<ApiResponse<AppVersionItem>>(`/admin/app-versions/${id}/offline`)
+  return data.data
+}
+
+export async function deleteAppVersion(id: number): Promise<void> {
+  await http.delete<ApiResponse<null>>(`/admin/app-versions/${id}`)
 }

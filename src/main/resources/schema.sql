@@ -109,3 +109,29 @@ CREATE TABLE IF NOT EXISTS project_shares (
 
 CREATE INDEX IF NOT EXISTS idx_project_shares_project
     ON project_shares (project_id);
+
+-- ============================================================================
+--  客户端版本管理（Android APK / PC 更新包）
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS app_versions (
+    id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+    platform                TEXT    NOT NULL,
+    version_code            INTEGER NOT NULL,
+    version_name            TEXT    NOT NULL,
+    file_name               TEXT    NOT NULL,
+    storage_path            TEXT    NOT NULL,
+    content_type            TEXT    NOT NULL,
+    size_bytes              INTEGER NOT NULL,
+    sha256                  TEXT    NOT NULL,
+    release_notes           TEXT,
+    force_update            INTEGER NOT NULL DEFAULT 0,
+    min_supported_version   INTEGER NOT NULL DEFAULT 0,
+    status                  TEXT    NOT NULL DEFAULT 'DRAFT',
+    created_at              INTEGER NOT NULL,
+    published_at            INTEGER,
+    UNIQUE (platform, version_code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_app_versions_platform_status
+    ON app_versions (platform, status, version_code);
