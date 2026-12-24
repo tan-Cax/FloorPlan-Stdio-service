@@ -66,12 +66,39 @@ CREATE TABLE IF NOT EXISTS projects (
     created_at         INTEGER NOT NULL,
     updated_at         INTEGER NOT NULL,
     published_at       INTEGER,
+    active_scheme_id   TEXT,
     FOREIGN KEY (owner_user_id) REFERENCES users (id) ON DELETE CASCADE,
     UNIQUE (owner_user_id, client_project_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_projects_owner_updated
     ON projects (owner_user_id, updated_at);
+
+-- ============================================================================
+--  多装修方案：同一 PC 项目可发布多个方案，各有摘要与 GLB
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS project_schemes (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id           TEXT    NOT NULL,
+    client_scheme_id     TEXT    NOT NULL,
+    name                 TEXT    NOT NULL,
+    description          TEXT,
+    revision             INTEGER NOT NULL DEFAULT 0,
+    final_glb_file       TEXT,
+    render_hash          TEXT,
+    render_updated_at    INTEGER,
+    room_summary_json    TEXT,
+    status               TEXT    NOT NULL DEFAULT 'PUBLISHED',
+    published_at         INTEGER,
+    created_at           INTEGER NOT NULL,
+    updated_at           INTEGER NOT NULL,
+    UNIQUE (project_id, client_scheme_id),
+    FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_schemes_project
+    ON project_schemes (project_id);
 
 -- ============================================================================
 --  项目成员与角色：OWNER / EDITOR / VIEWER（FR-10）

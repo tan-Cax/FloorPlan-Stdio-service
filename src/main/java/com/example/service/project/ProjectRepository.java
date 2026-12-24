@@ -207,6 +207,26 @@ public class ProjectRepository {
         );
     }
 
+    public Optional<String> findActiveSchemeId(String projectId) {
+        return jdbc.query(
+                "SELECT active_scheme_id FROM projects WHERE id = ?",
+                (rs, rowNum) -> {
+                    String value = rs.getString("active_scheme_id");
+                    return value == null ? "" : value;
+                },
+                projectId
+        ).stream().map(String::trim).filter(value -> !value.isEmpty()).findFirst();
+    }
+
+    public void updateActiveScheme(String projectId, String schemeId, long now) {
+        jdbc.update(
+                "UPDATE projects SET active_scheme_id = ?, updated_at = ? WHERE id = ?",
+                schemeId,
+                now,
+                projectId
+        );
+    }
+
     public void update(Project project) {
         jdbc.update(
                 "UPDATE projects SET name = ?, status = ?, plan_file = ?, plan_content_type = ?, " +

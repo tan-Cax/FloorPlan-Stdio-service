@@ -16,4 +16,8 @@ public interface ProjectCatalogUseCase {
     ProjectFile thumbnailFile(long userId, String projectId);
 
     ProjectFile finalFile(long userId, String projectId);
+
+    List<com.example.service.project.dto.ProjectSchemeResponse> listSchemes(long userId, String projectId);
+
+    ProjectFile schemeFinalFile(long userId, String projectId, String schemeId);
 }

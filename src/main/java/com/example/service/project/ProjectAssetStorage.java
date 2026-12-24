@@ -113,6 +113,27 @@ public class ProjectAssetStorage {
     }
 
     public StoredRender saveFinalGlb(String projectId, MultipartFile file) {
+        byte[] bytes = validateGlb(file);
+        try {
+            String fileName = "final.glb";
+            Path dir = projectDir(projectId);
+            Files.createDirectories(dir);
+            Files.write(
+                    dir.resolve(fileName),
+                    bytes,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING
+            );
+            String sha256 = sha256(bytes);
+            log.info("[ProjectAsset] saveFinalGlb projectId={} bytes={} sha256={}",
+                    projectId, bytes.length, sha256);
+            return new StoredRender(fileName, sha256, bytes.length);
+        } catch (IOException ex) {
+            throw new IllegalStateException("保存最终效果模型失败", ex);
+        }
+    }
+
+    private byte[] validateGlb(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw ApiException.badRequest("GLB 文件为空");
         }
@@ -131,23 +152,11 @@ public class ProjectAssetStorage {
             if (version != 2) {
                 throw ApiException.badRequest("仅支持 glTF 2.0 GLB");
             }
-            String fileName = "final.glb";
-            Path dir = projectDir(projectId);
-            Files.createDirectories(dir);
-            Files.write(
-                    dir.resolve(fileName),
-                    bytes,
-                    StandardOpenOption.CREATE,
-                    StandardOpenOption.TRUNCATE_EXISTING
-            );
-            String sha256 = sha256(bytes);
-            log.info("[ProjectAsset] saveFinalGlb projectId={} bytes={} sha256={}",
-                    projectId, bytes.length, sha256);
-            return new StoredRender(fileName, sha256, bytes.length);
+            return bytes;
         } catch (ApiException ex) {
             throw ex;
         } catch (IOException ex) {
-            throw new IllegalStateException("保存最终效果模型失败", ex);
+            throw new IllegalStateException("读取最终效果模型失败", ex);
         }
     }
 
@@ -175,8 +184,62 @@ public class ProjectAssetStorage {
         return path;
     }
 
+    public void deleteProject(String projectId) {
+        // 保留方法供扩展使用：当前由数据库级联与按方案文件覆盖
+        try {
+            Path dir = projectDir(projectId);
+            if (Files.exists(dir)) {
+                Files.walk(dir).sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                    try {
+                        Files.deleteIfExists(path);
+                    } catch (IOException e) {
+                        log.warn("Failed to delete {}", path, e);
+                    }
+                });
+            }
+        } catch (IOException ex) {
+            log.warn("Failed to delete project directory {}", projectId, ex);
+        }
+    }
+
     private Path projectDir(String projectId) {
         return root.resolve(projectId).normalize();
+    }
+
+    private Path schemeDir(String projectId, String schemeKey) {
+        if (schemeKey == null || !schemeKey.matches("[A-Za-z0-9_-]{1,64}")) {
+            throw ApiException.badRequest("非法的方案标识");
+        }
+        Path project = projectDir(projectId);
+        Path schemesRoot = project.resolve("schemes").normalize();
+        Path dir = schemesRoot.resolve(schemeKey).normalize();
+        if (!dir.startsWith(schemesRoot)) {
+            throw ApiException.badRequest("非法的方案路径");
+        }
+        return dir;
+    }
+
+    public StoredRender saveFinalGlb(String projectId, String schemeKey, MultipartFile file) {
+        byte[] bytes = validateGlb(file);
+        try {
+            Path dir = schemeDir(projectId, schemeKey);
+            Files.createDirectories(dir);
+            Files.write(
+                    dir.resolve("final.glb"),
+                    bytes,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING
+            );
+            String relative = "schemes/" + schemeKey + "/final.glb";
+            String sha256 = sha256(bytes);
+            log.info("[ProjectAsset] saveSchemeFinalGlb projectId={} schemeId={} bytes={} sha256={}",
+                    projectId, schemeKey, bytes.length, sha256);
+            return new StoredRender(relative, sha256, bytes.length);
+        } catch (ApiException ex) {
+            throw ex;
+        } catch (IOException ex) {
+            throw new IllegalStateException("保存最终效果模型失败", ex);
+        }
     }
 
     private String normalizeContentType(String contentType, String originalName) {

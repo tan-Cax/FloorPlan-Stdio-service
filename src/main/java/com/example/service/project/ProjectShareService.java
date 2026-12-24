@@ -6,8 +6,10 @@ import com.example.service.common.ApiException;
 import com.example.service.project.dto.ProjectShareResponse;
 import com.example.service.project.dto.ProjectShareStatus;
 import com.example.service.project.dto.ShareProjectResponse;
+import com.example.service.project.dto.ShareSchemeResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,8 +20,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 
 @Service
 public class ProjectShareService {
@@ -34,6 +38,7 @@ public class ProjectShareService {
     private final UserRepository users;
     private final ProjectAssetStorage storage;
     private final ObjectMapper objectMapper;
+    private final ProjectSchemeRepository schemes;
 
     public ProjectShareService(
             ProjectRepository projects,
@@ -42,11 +47,24 @@ public class ProjectShareService {
             ProjectAssetStorage storage,
             ObjectMapper objectMapper
     ) {
+        this(projects, shares, users, storage, objectMapper, null);
+    }
+
+    @Autowired
+    public ProjectShareService(
+            ProjectRepository projects,
+            ProjectShareRepository shares,
+            UserRepository users,
+            ProjectAssetStorage storage,
+            ObjectMapper objectMapper,
+            ProjectSchemeRepository schemes
+    ) {
         this.projects = projects;
         this.shares = shares;
         this.users = users;
         this.storage = storage;
         this.objectMapper = objectMapper;
+        this.schemes = schemes;
     }
 
     @Transactional
@@ -97,26 +115,71 @@ public class ProjectShareService {
         Project project = projects.findById(active.share().projectId())
                 .orElseThrow(() -> ApiException.notFound("项目不存在"));
         User owner = users.findById(project.ownerUserId()).orElse(null);
-        JsonNode summary = objectMapper.createArrayNode();
-        if (project.roomSummaryJson() != null && !project.roomSummaryJson().isBlank()) {
-            try {
-                JsonNode parsed = objectMapper.readTree(project.roomSummaryJson());
-                if (parsed != null && parsed.isArray()) {
-                    summary = parsed;
-                }
-            } catch (Exception ignored) {
-                // 保持空数组
+        JsonNode summary = parseRoomSummary(project.roomSummaryJson());
+        String base = "/api/share/" + token;
+        String thumbnailUrl = (project.thumbnailFile() == null && project.planFile() == null)
+                ? null
+                : base + "/thumbnail";
+        List<ShareSchemeResponse> schemeResponses = new ArrayList<>();
+        if (schemes != null) {
+            String activeSchemeId = projects.findActiveSchemeId(project.id()).orElse("default");
+            for (ProjectScheme scheme : schemes.findByProjectId(project.id())) {
+                String schemeGlbUrl = scheme.finalGlbFile() == null || scheme.finalGlbFile().isBlank()
+                        ? null
+                        : base + "/schemes/" + scheme.clientSchemeId() + "/glb";
+                schemeResponses.add(new ShareSchemeResponse(
+                        scheme.clientSchemeId(),
+                        scheme.name(),
+                        scheme.description() == null ? "" : scheme.description(),
+                        parseRoomSummary(scheme.roomSummaryJson()),
+                        schemeGlbUrl,
+                        thumbnailUrl,
+                        scheme.publishedAt(),
+                        scheme.clientSchemeId().equals(activeSchemeId)
+                ));
             }
         }
-        String base = "/api/share/" + token;
         return new ShareProjectResponse(
                 project.name(),
                 owner == null ? "" : owner.nickname(),
                 summary,
                 project.finalGlbFile() == null ? null : base + "/glb",
-                (project.thumbnailFile() == null && project.planFile() == null) ? null : base + "/thumbnail",
+                thumbnailUrl,
                 active.share().expiresAt(),
-                active.share().accessCount() + 1
+                active.share().accessCount() + 1,
+                schemeResponses
+        );
+    }
+
+    private JsonNode parseRoomSummary(String roomSummaryJson) {
+        JsonNode fallback = objectMapper.createArrayNode();
+        if (roomSummaryJson == null || roomSummaryJson.isBlank()) {
+            return fallback;
+        }
+        try {
+            JsonNode parsed = objectMapper.readTree(roomSummaryJson);
+            return parsed != null && parsed.isArray() ? parsed : fallback;
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    public ProjectFile publicSchemeGlb(String token, String schemeId) {
+        ActiveShare active = requireActiveShare(token);
+        Project project = projects.findById(active.share().projectId())
+                .orElseThrow(() -> ApiException.notFound("项目不存在"));
+        if (schemes == null || schemeId == null || schemeId.isBlank()) {
+            throw ApiException.notFound("方案不存在或未发布");
+        }
+        ProjectScheme scheme = schemes.findByProjectIdAndClientSchemeId(project.id(), schemeId.trim())
+                .orElseThrow(() -> ApiException.notFound("方案不存在或未发布"));
+        if (scheme.finalGlbFile() == null || scheme.finalGlbFile().isBlank()) {
+            throw ApiException.notFound("该方案暂未生成 3D 效果");
+        }
+        return new ProjectFile(
+                storage.resolve(project.id(), scheme.finalGlbFile()),
+                "model/gltf-binary",
+                "model.glb"
         );
     }
 

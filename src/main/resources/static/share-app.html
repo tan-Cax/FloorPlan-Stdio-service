@@ -28,6 +28,22 @@
     .hero h1 { margin: 0 0 6px; font-size: 22px; }
     .meta { color: #94a3b8; font-size: 12px; line-height: 1.7; }
     .pill { display: inline-flex; padding: 3px 9px; border-radius: 999px; background: #0b3b2e; color: #6ee7b7; font-size: 11px; font-weight: 700; }
+    .scheme-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      padding: 10px 18px; border-top: 1px solid #334155; background: #172033;
+    }
+    .scheme-bar[hidden] { display: none; }
+    .scheme-label { color: #94a3b8; font-size: 11px; font-weight: 600; }
+    .scheme-tab {
+      display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px;
+      border: 1px solid #475569; background: #1e293b; color: #cbd5e1;
+      border-radius: 10px; padding: 7px 12px; cursor: pointer; font-family: inherit;
+      text-align: left; max-width: 240px;
+    }
+    .scheme-tab:hover { border-color: #64748b; color: #f1f5f9; }
+    .scheme-tab.active { border-color: #3b82f6; background: #1d3a6e; color: #fff; }
+    .scheme-tab-name { font-size: 12px; font-weight: 700; }
+    .scheme-tab-desc { font-size: 10px; color: #94a3b8; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .viewer {
       position: relative;
       height: 56vh;
@@ -96,6 +112,7 @@
         </div>
         <div><span class="pill">只读分享</span></div>
       </div>
+      <div class="scheme-bar" id="schemeBar" hidden></div>
       <div class="viewer" id="viewer">
         <div class="viewer-canvas" id="viewerCanvas"></div>
         <div class="viewer-loading" id="viewerLoading" hidden>正在加载 3D 模型...</div>
@@ -130,6 +147,95 @@
     const roomTotalEl = document.getElementById('roomTotal');
     const arHintEl = document.getElementById('arHint');
     const contentEl = document.getElementById('content');
+    const schemeBarEl = document.getElementById('schemeBar');
+
+    let shareData = null;
+    let shareSchemes = [];
+    let activeSchemeId = null;
+    let viewerCleanup = null;
+    let viewerGeneration = 0;
+
+    function normalizeSchemes(data) {
+      const list = Array.isArray(data && data.schemes) ? data.schemes.filter(Boolean) : [];
+      if (list.length) {
+        return list.map((scheme) => ({
+          schemeId: String(scheme.schemeId || 'default'),
+          name: scheme.name || '方案1',
+          description: scheme.description || '',
+          roomSummary: scheme.roomSummary,
+          glbUrl: scheme.glbUrl || null,
+          thumbnailUrl: scheme.thumbnailUrl || data.thumbnailUrl || null,
+          publishedAt: scheme.publishedAt ?? null,
+          current: Boolean(scheme.current),
+        }));
+      }
+      return [{
+        schemeId: 'default',
+        name: '方案1',
+        description: '',
+        roomSummary: data.roomSummary,
+        glbUrl: data.glbUrl || null,
+        thumbnailUrl: data.thumbnailUrl || null,
+        publishedAt: null,
+        current: true,
+      }];
+    }
+
+    function renderSchemeBar() {
+      if (!shareSchemes.length) {
+        schemeBarEl.hidden = true;
+        schemeBarEl.innerHTML = '';
+        return;
+      }
+      schemeBarEl.hidden = false;
+      schemeBarEl.innerHTML = `
+        <span class="scheme-label">装修方案</span>
+        ${shareSchemes.map((scheme) => `
+          <button
+            type="button"
+            class="scheme-tab${scheme.schemeId === activeSchemeId ? ' active' : ''}"
+            data-scheme-id="${escapeHtml(scheme.schemeId)}"
+            title="${escapeHtml(scheme.description || scheme.name)}"
+          >
+            <span class="scheme-tab-name">${escapeHtml(scheme.name)}</span>
+            ${scheme.description ? `<span class="scheme-tab-desc">${escapeHtml(scheme.description)}</span>` : ''}
+          </button>
+        `).join('')}
+      `;
+      schemeBarEl.querySelectorAll('.scheme-tab').forEach((button) => {
+        button.addEventListener('click', () => {
+          const schemeId = button.getAttribute('data-scheme-id');
+          if (schemeId && schemeId !== activeSchemeId) {
+            selectScheme(schemeId);
+          }
+        });
+      });
+    }
+
+    function cleanupViewer() {
+      viewerGeneration += 1;
+      if (viewerCleanup) {
+        try { viewerCleanup(); } catch { /* 忽略清理异常 */ }
+        viewerCleanup = null;
+      }
+      viewerCanvasEl.replaceChildren();
+      actionsEl.replaceChildren();
+      actionsEl.hidden = true;
+      placeholderEl.hidden = true;
+      placeholderEl.innerHTML = '';
+      loadingEl.hidden = true;
+      loadingEl.textContent = '正在加载 3D 模型...';
+      arHintEl.textContent = '';
+    }
+
+    function selectScheme(schemeId) {
+      const scheme = shareSchemes.find((item) => item.schemeId === schemeId) || shareSchemes[0];
+      if (!scheme) return;
+      activeSchemeId = scheme.schemeId;
+      renderSchemeBar();
+      renderRooms(scheme.roomSummary);
+      void setupViewer(scheme);
+    }
 
     function escapeHtml(value) {
       return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
@@ -181,12 +287,15 @@
     }
 
     async function setupViewer(data) {
+      cleanupViewer();
+      const generation = viewerGeneration;
+      const isStale = () => generation !== viewerGeneration;
       const glbUrl = data.glbUrl;
       const thumbUrl = data.thumbnailUrl;
       if (!glbUrl) {
         showViewerFallback(`
           ${thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="户型图缩略图" />` : ''}
-          <div>该项目暂未生成 3D 效果（GLB），仅展示房间面积信息。</div>
+          <div>该方案暂未生成 3D 效果（GLB），仅展示房间面积信息。</div>
         `);
         arHintEl.textContent = '';
         return;
@@ -206,6 +315,10 @@
           <div>当前浏览器不支持 WebGL，无法显示 3D 模型。<br/>可点击右上角“下载 GLB”。</div>
         `);
         arHintEl.textContent = 'AR 预览需要支持 WebGL / WebXR 的 Android Chrome。';
+        return;
+      }
+      if (isStale()) {
+        renderer.dispose();
         return;
       }
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -248,13 +361,21 @@
         camera.updateProjectionMatrix();
       };
       window.addEventListener('resize', resize);
+      viewerCleanup = () => {
+        window.removeEventListener('resize', resize);
+        renderer.setAnimationLoop(null);
+        try { controls.dispose(); } catch { /* ignore */ }
+        try { renderer.dispose(); } catch { /* ignore */ }
+      };
 
       let loaded = false;
       const loader = new GLTFLoader();
       loadingEl.hidden = false;
+      loadingEl.textContent = '正在加载 3D 模型...';
       loader.load(
         glbUrl,
         (gltf) => {
+          if (isStale()) return;
           loadingEl.hidden = true;
           loaded = true;
           const model = gltf.scene || gltf.scenes?.[0];
@@ -279,16 +400,19 @@
           controls.target.set(0, 0, 0);
           controls.update();
           renderer.setAnimationLoop(() => {
+            if (isStale()) return;
             controls.update();
             renderer.render(scene, camera);
           });
         },
         (event) => {
+          if (isStale()) return;
           if (event?.total) {
             loadingEl.textContent = `正在加载 3D 模型... ${Math.round((event.loaded / event.total) * 100)}%`;
           }
         },
         () => {
+          if (isStale()) return;
           loadingEl.hidden = true;
           showViewerFallback(`
             ${thumbUrl ? `<img src="${escapeHtml(thumbUrl)}" alt="户型图缩略图" />` : ''}
@@ -306,9 +430,11 @@
       } catch {
         arSupported = false;
       }
+      if (isStale()) return;
       if (arSupported) {
         try {
           const { ARButton } = await import('three/addons/webxr/ARButton.js');
+          if (isStale()) return;
           const arButton = ARButton.createButton(renderer, {
             requiredFeatures: ['hit-test'],
             optionalFeatures: ['local-floor', 'dom-overlay'],
@@ -348,8 +474,10 @@
         else parts.push('长期有效');
         parts.push(`访问次数：${data.accessCount ?? 1}`);
         metaEl.textContent = parts.join(' · ');
-        renderRooms(data.roomSummary);
-        await setupViewer(data);
+        shareData = data;
+        shareSchemes = normalizeSchemes(data);
+        const initial = shareSchemes.find((scheme) => scheme.current) || shareSchemes[0];
+        selectScheme(initial ? initial.schemeId : '');
       } catch (error) {
         showError('无法连接服务器，请稍后重试');
       }

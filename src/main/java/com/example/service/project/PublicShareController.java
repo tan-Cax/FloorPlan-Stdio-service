@@ -33,6 +33,11 @@ public class PublicShareController {
         return file(shares.publicGlb(token), true);
     }
 
+    @GetMapping("/schemes/{schemeId}/glb")
+    public ResponseEntity<Resource> schemeGlb(@PathVariable String token, @PathVariable String schemeId) {
+        return file(shares.publicSchemeGlb(token, schemeId), true);
+    }
+
     @GetMapping("/thumbnail")
     public ResponseEntity<Resource> thumbnail(@PathVariable String token) {
         return file(shares.publicThumbnail(token), false);

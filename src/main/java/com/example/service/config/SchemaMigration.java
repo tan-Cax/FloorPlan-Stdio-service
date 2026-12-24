@@ -41,7 +41,47 @@ public class SchemaMigration implements ApplicationRunner {
         ensureColumn("projects", "render_updated_at", "INTEGER");
         ensureColumn("projects", "revision", "INTEGER NOT NULL DEFAULT 0");
         ensureColumn("projects", "published_at", "INTEGER");
+        ensureColumn("projects", "active_scheme_id", "TEXT");
 
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS project_schemes (
+                    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id           TEXT    NOT NULL,
+                    client_scheme_id     TEXT    NOT NULL,
+                    name                 TEXT    NOT NULL,
+                    description          TEXT,
+                    revision             INTEGER NOT NULL DEFAULT 0,
+                    final_glb_file       TEXT,
+                    render_hash          TEXT,
+                    render_updated_at    INTEGER,
+                    room_summary_json    TEXT,
+                    status               TEXT    NOT NULL DEFAULT 'PUBLISHED',
+                    published_at         INTEGER,
+                    created_at           INTEGER NOT NULL,
+                    updated_at           INTEGER NOT NULL,
+                    UNIQUE (project_id, client_scheme_id),
+                    FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE CASCADE
+                )
+                """);
+        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_project_schemes_project ON project_schemes (project_id)");
+        // 旧项目回填默认方案（与 projects 现有发布物保持一致，文件仍在项目根目录）
+        jdbc.execute("""
+                INSERT OR IGNORE INTO project_schemes
+                    (project_id, client_scheme_id, name, description, revision, final_glb_file,
+                     render_hash, render_updated_at, room_summary_json, status, published_at,
+                     created_at, updated_at)
+                SELECT p.id, 'default', '方案1', '默认方案', p.revision, p.final_glb_file,
+                       p.render_hash, p.render_updated_at, p.room_summary_json, p.status, p.published_at,
+                       p.created_at, p.updated_at
+                FROM projects p
+                WHERE NOT EXISTS (SELECT 1 FROM project_schemes s WHERE s.project_id = p.id)
+                """);
+        jdbc.execute("""
+                UPDATE projects SET active_scheme_id = (
+                    SELECT s.client_scheme_id FROM project_schemes s
+                    WHERE s.project_id = projects.id ORDER BY s.id ASC LIMIT 1
+                ) WHERE active_scheme_id IS NULL OR active_scheme_id = ''
+                """);
         jdbc.execute("""
                 CREATE TABLE IF NOT EXISTS project_members (
                     project_id TEXT    NOT NULL,
